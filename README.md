@@ -142,7 +142,7 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Parse | Format | Parse, add, format | Increment | Extra size |
 |---|---:|---:|---:|---:|---:|
-| **This library** | 70.2 | 46.1 | 31.1 | 514.4 | 9.3 KB |
+| **This library** | 75.3 | 46.0 | 32.6 | 514.4 | 9.1 KB |
 | tcutils | 47.7 | 22.6 | 13.6 | 293.9 | 7.6 KB |
 | opentime | 6.6 | 4.4 | 2.5 | - | 16.4 KB |
 | libvtc | 30.3 | 4.4 | 3.8 | 100.1 | 5.3 KB |
@@ -153,7 +153,7 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Parse | Format | Parse, add, format | Increment | Extra size |
 |---|---:|---:|---:|---:|---:|
-| **This library** | 60.7 | 42.5 | 30.4 | 525.2 | 9.3 KB |
+| **This library** | 65.7 | 42.5 | 31.7 | 525.2 | 9.1 KB |
 | tcutils | 46.8 | 21.5 | 13.0 | 266.6 | 7.6 KB |
 | opentime | 6.6 | 4.2 | 2.4 | - | 16.4 KB |
 | libvtc | 28.0 | 3.9 | 3.4 | 90.8 | 5.3 KB |
@@ -172,7 +172,7 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Pros | Cons |
 |---|---|---|
-| **This library** | Fastest for the 4 operations<br>Any frame rate, drop frame up to 120 fps<br>Calculations with different frame rates<br>Also time stamps, up to 1 ns<br>2 files, no exception, no dependency | Not the smallest (9.3 KB)<br>Frame rate provided as a maximum frame number, unusual |
+| **This library** | Fastest for the 4 operations<br>Any frame rate, drop frame up to 120 fps<br>Calculations with different frame rates<br>Also time stamps, up to 1 ns<br>2 files, no exception, no dependency | Not the smallest (9.1 KB)<br>Frame rate provided as a maximum frame number, unusual |
 | [tcutils](https://github.com/DolbyLaboratories/tcutils) | Second fastest<br>Strict: invalid content is rejected<br>Conversion to and from audio samples<br>Small (7.6 KB) | Fixed list of frame rates, no 47.95, 59.94 and 119.88<br>C++17, errors are exceptions<br>No calculation with different frame rates<br>No negative values, wraps at 24 or 100 hours |
 | [opentime](https://github.com/AcademySoftwareFoundation/OpenTimelineIO) (OpenTimelineIO) | Time ranges and transforms<br>Calculations with different frame rates<br>Widely used in post-production, active | C++17, part of a bigger project<br>Biggest (16.4 KB), slow<br>Time codes up to 60 fps<br>Negative time codes are not formatted, wraps at 24 hours<br>Accepts time codes which do not exist in drop frame (`00:01:00;00`) and more than 59 minutes |
 | [libvtc](https://github.com/jthwho/libvtc) | C, small (5.3 KB)<br>Up to 120 fps, other frame rates can be created<br>LTC audio and SMPTE ST 12 ancillary data | Several files to build<br>Validity to be checked by a separate function<br>No negative values, wrong results instead of an error<br>Hours are limited to 255<br>Recent and little used |
