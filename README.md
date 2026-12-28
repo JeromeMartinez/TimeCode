@@ -113,8 +113,7 @@ TIMECODE_FULL_TEST=1 make test  # each frame of 24 hours
 With 17 frame rates from 24 to 120 fps, drop frame or not, each time code is
 compared to a simple counter: frame count, string, increment and decrement,
 wrap at midnight, conversion to and from seconds. Invalid values, arithmetic with
-different frame rates and comparisons are also tested. Bugs not fixed yet are
-listed as known bugs.
+different frame rates and comparisons are also tested.
 
 ## Benchmark
 
@@ -161,7 +160,7 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Pros | Cons |
 |---|---|---|
-| **This library** | Fastest parsing and increment<br>Any frame rate, drop frame up to 120 fps<br>Calculations with different frame rates<br>Also time stamps, up to 1 ns<br>2 files, no exception, no dependency | Formatting 2 times slower than tcutils<br>One of the biggest (12.9 KB)<br>Frame rate provided as a maximum frame number, unusual<br>A few known bugs (see the tests) |
+| **This library** | Fastest parsing and increment<br>Any frame rate, drop frame up to 120 fps<br>Calculations with different frame rates<br>Also time stamps, up to 1 ns<br>2 files, no exception, no dependency | Formatting 2 times slower than tcutils<br>One of the biggest (12.9 KB)<br>Frame rate provided as a maximum frame number, unusual |
 | [tcutils](https://github.com/DolbyLaboratories/tcutils) | Fastest formatting<br>Strict: invalid content is rejected<br>Conversion to and from audio samples<br>Small (7.6 KB) | Fixed list of frame rates, no 47.95, 59.94 and 119.88<br>C++17, errors are exceptions<br>No calculation with different frame rates<br>No negative values, wraps at 24 or 100 hours |
 | [opentime](https://github.com/AcademySoftwareFoundation/OpenTimelineIO) (OpenTimelineIO) | Time ranges and transforms<br>Calculations with different frame rates<br>Widely used in post-production, active | C++17, part of a bigger project<br>Biggest (16.4 KB), slow<br>Time codes up to 60 fps<br>Negative time codes are not formatted, wraps at 24 hours<br>Accepts time codes which do not exist in drop frame (`00:01:00;00`) and more than 59 minutes |
 | [libvtc](https://github.com/jthwho/libvtc) | C, small (5.3 KB)<br>Up to 120 fps, other frame rates can be created<br>LTC audio and SMPTE ST 12 ancillary data | Several files to build<br>Validity to be checked by a separate function<br>No negative values, wrong results instead of an error<br>Hours are limited to 255<br>Recent and little used |

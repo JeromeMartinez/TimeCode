@@ -123,7 +123,7 @@ TimeCode& TimeCode::operator +=(const TimeCode& b)
     }
     int64_t FrameRate1 = GetFramesMax();
     int64_t FrameRate2 = b.GetFramesMax();
-    if (FrameRate1 == FrameRate2)
+    if (FrameRate1 == FrameRate2 && Is1001fps() == b.Is1001fps())
     {
         *this += b.ToFrames();
         if (b.IsTimed())
@@ -155,7 +155,7 @@ TimeCode& TimeCode::operator -=(const TimeCode& b)
     }
     int64_t FrameRate1 = GetFramesMax();
     int64_t FrameRate2 = b.GetFramesMax();
-    if (FrameRate1 == FrameRate2)
+    if (FrameRate1 == FrameRate2 && Is1001fps() == b.Is1001fps())
     {
         *this -= b.ToFrames();
         if (b.IsTimed())
@@ -287,6 +287,10 @@ int TimeCode::FromString(const string_view& V, bool Ignore1001FromDropFrame)
     const char* Value = V.data();
     size_t Length = V.size();
 
+    // Nothing is kept from the previous value
+    SetUndefined(false);
+    SetNegative(false);
+
     // Handled undefined
     if (Length >= 8 && !memcmp(Value, "--:--:--", 8))
     {
@@ -311,7 +315,7 @@ int TimeCode::FromString(const string_view& V, bool Ignore1001FromDropFrame)
     }
 
     // Handle negative values
-    if (*Value == '-')
+    if (Length && *Value == '-')
     {
         SetNegative();
         Value++;
@@ -645,18 +649,11 @@ int TimeCode::FromString(const string_view& V, bool Ignore1001FromDropFrame)
             S += c;
             i++;
         }
-        if (i != Length)
+        if (!i || i != Length)
         {
             *this = TimeCode();
             return 1;
         }
-        uint64_t FrameRate = (uint64_t)GetFramesMax() + 1;
-        uint64_t OneHourInFrames = 3600 * FrameRate;
-        uint64_t OneMinuteInFrames = 60 * FrameRate;
-        SetHours(S / OneHourInFrames);
-        SetMinutes((S % OneHourInFrames) / OneMinuteInFrames);
-        SetSeconds((S % OneMinuteInFrames) / FrameRate);
-        SetFrames(S % FrameRate);
         SetTimed(Unit == 't');
         if (IsTimed())
         {
@@ -664,8 +661,7 @@ int TimeCode::FromString(const string_view& V, bool Ignore1001FromDropFrame)
             SetDropFrame(false);
             SetField(false);
         }
-        SetValid();
-        return 0;
+        return FromFrames(IsNegative() ? -(int64_t)S : (int64_t)S);
     }
     break;
     }
@@ -698,6 +694,7 @@ int TimeCode::FromFrames(uint64_t Frames)
         return 1;
     }
     SetHours(HoursTemp);
+    SetUndefined(false);
     SetNegative(false);
     SetValid();
     auto TotalSeconds = Frames / FrameRate;
@@ -742,18 +739,38 @@ int TimeCode::FromSeconds(double Seconds, bool Truncate, bool TimeIsDropFrame)
         FrameCountI++;
 
     // Compute time code from frames, managing the need to consider time with also drop frames
-    if (TimeIsDropFrame && IsDropFrame())
+    auto IsNominal = TimeIsDropFrame && IsDropFrame();
+    if (IsNominal)
         SetDropFrame(false);
-    auto Result = FromFrames(IsSigned ? -FrameCountI : FrameCountI);
-    if (TimeIsDropFrame && IsDropFrame())
+    if (auto Result = FromFrames(IsSigned ? -FrameCountI : FrameCountI))
+        return Result;
+    if (IsNominal)
+    {
         SetDropFrame();
+        auto Dropped = (1 + GetFramesMax() / 30) << 1;
+        if (GetMinutes() % 10 && !GetSeconds() && GetFrames() < Dropped)
+            SetFrames(Dropped); // This time code does not exist, using the next one
+    }
 
-    return Result;
+    return 0;
 }
 
 //---------------------------------------------------------------------------
 TimeCode TimeCode::ToRescaled(uint32_t FramesMax, flags Flags, rounding Rounding) const
 {
+    if (!IsSet())
+    {
+        TimeCode Result;
+        if (IsUndefined())
+        {
+            Result.SetFramesMax(FramesMax);
+            Result.Flags_ = Flags;
+            Result.SetUndefined();
+            Result.SetValid();
+        }
+        return Result;
+    }
+
     auto Frames = ToFrames();
     auto FrameRate = (int64_t)GetFramesMax() + 1;
     if (Is1001fps() != Flags.Is1001fps())
@@ -890,7 +907,7 @@ int64_t TimeCode::ToMilliseconds() const
     auto Frames = ToFrames();
     if (IsNegative())
         Frames = -Frames; // ToFrames() is signed, the rounding and the sign are applied below
-    int64_t MS = (Frames * 1000 * (GetFramesMax() && (IsDropFrame() || Is1001fps()) ? 1.001 : 1.000) + Den / 2) / Den;
+    int64_t MS = (Frames * 1000 * (Is1001fps() ? 1.001 : 1.000) + Den / 2) / Den;
     if (IsNegative())
         MS = -MS;
 
