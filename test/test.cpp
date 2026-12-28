@@ -3,6 +3,7 @@
 // Each frame of the first 70 minutes and of 10 minutes around midnight is compared to a simple counter,
 // each frame of 24 hours if the environment variable TIMECODE_FULL_TEST is set
 #include "../TimeCode.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -291,6 +292,35 @@ static void test_arithmetic()
             check(TimeCode(FromFrames.ToSeconds(), Rate.FramesMax(), Rate.Flags()).ToFrames(), Frame, "negative seconds, " + Rate.Name() + ", nearest");
             check(TimeCode(FromFrames.ToSeconds(), Rate.FramesMax(), Rate.Flags(), true).ToFrames(), Frame, "negative seconds, " + Rate.Name() + ", truncated");
         }
+    // Position of a time, before and after 0
+    for (const rate& Rate : Rates)
+        for (int64_t Frame = -40000; Frame <= 40000; Frame += 7)
+        {
+            const std::string Name = "rounding of seconds, " + Rate.Name() + ", " + std::to_string(Frame);
+            const double Begin = TimeCode(Frame, Rate.FramesMax(), Rate.Flags()).ToSeconds();
+            const double Duration = (Rate.Is1001 ? 1.001 : 1.0) / Rate.FrameRate;
+            check(TimeCode(Begin, Rate.FramesMax(), Rate.Flags(), TimeCode::Nearest).ToFrames(), Frame, Name + ", exact, nearest");
+            check(TimeCode(Begin, Rate.FramesMax(), Rate.Flags(), TimeCode::Floor).ToFrames(), Frame, Name + ", exact, floor");
+            check(TimeCode(Begin, Rate.FramesMax(), Rate.Flags(), TimeCode::Ceil).ToFrames(), Frame, Name + ", exact, ceil");
+            for (double Part : { 0.01, 0.49, 0.51, 0.99 })
+            {
+                const double Seconds = Begin + Part * Duration;
+                check(TimeCode(Seconds, Rate.FramesMax(), Rate.Flags(), TimeCode::Nearest).ToFrames(), Frame + (Part > 0.5), Name + ", nearest");
+                check(TimeCode(Seconds, Rate.FramesMax(), Rate.Flags(), TimeCode::Floor).ToFrames(), Frame, Name + ", floor");
+                check(TimeCode(Seconds, Rate.FramesMax(), Rate.Flags(), TimeCode::Ceil).ToFrames(), Frame + 1, Name + ", ceil");
+                check(TimeCode(Seconds, Rate.FramesMax(), Rate.Flags(), true).ToFrames(), Frame + (Frame < 0), Name + ", truncated");
+            }
+        }
+    static const struct { double Seconds; int64_t Nearest, Floor, Ceil, Truncate; } Documented[] = { { -0.03, -1, -1, 0, 0 }, { -0.01, 0, -1, 0, 0 }, { 0.01, 0, 0, 1, 0 }, { 0.03, 1, 0, 1, 0 } };
+    for (const auto& Value : Documented)
+    {
+        check(TimeCode(Value.Seconds, 24).ToFrames(), Value.Nearest, "documented rounding, nearest");
+        check(TimeCode(Value.Seconds, 24, TimeCode::flags(), TimeCode::Floor).ToFrames(), Value.Floor, "documented rounding, floor");
+        check(TimeCode(Value.Seconds, 24, TimeCode::flags(), TimeCode::Ceil).ToFrames(), Value.Ceil, "documented rounding, ceil");
+        check(TimeCode(Value.Seconds, 24, TimeCode::flags(), true).ToFrames(), Value.Truncate, "documented rounding, truncated");
+    }
+    check(TimeCode(-0.01f, 24, TimeCode::flags(), TimeCode::Floor).ToString(), "-00:00:00:01", "rounding of seconds, float");
+    check(!TimeCode(1e300, 24).IsValid() && !TimeCode(-1e300, 24).IsValid() && !TimeCode(std::nan(""), 24).IsValid(), "seconds out of range");
     check(!TimeCode(-0.01, 24).IsNegative(), "negative seconds, rounded to 0");
 
     // Nominal time: seconds of the fields, without 1.001 and dropped frame numbers
@@ -302,6 +332,9 @@ static void test_arithmetic()
                 check(TimeCode(FromFrames.ToSeconds(true), Rate.FramesMax(), Rate.Flags(), false, true).ToString(), FromFrames.ToString(), "nominal seconds, " + Rate.Name());
         }
     check(TimeCode(60.0, 29, TimeCode::DropFrame().FPS1001(), false, true).ToString(), "00:01:00;02", "nominal seconds, dropped frame number");
+    check(TimeCode(60.0, 29, TimeCode::DropFrame().FPS1001(), TimeCode::Ceil, true).ToString(), "00:01:00;02", "nominal seconds, dropped frame number, ceil");
+    check(TimeCode(60.0, 29, TimeCode::DropFrame().FPS1001(), TimeCode::Floor, true).ToString(), "00:00:59;29", "nominal seconds, dropped frame number, floor");
+    check(TimeCode(-60.0, 29, TimeCode::DropFrame().FPS1001(), TimeCode::Floor, true).ToString(), "-00:01:00;02", "nominal seconds, dropped frame number, negative, floor");
 
     // Milliseconds and seconds
     for (const rate& Rate : Rates)

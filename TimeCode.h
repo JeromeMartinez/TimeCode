@@ -204,6 +204,8 @@ public:
     TimeCode(int32_t FrameCount, uint32_t FramesMax = 0, flags Flags = {}) : TimeCode((int64_t)FrameCount, FramesMax, Flags) {}
     TimeCode(double Seconds, uint32_t FramesMax = 0, flags Flags = {}, bool Truncate = false, bool TimeIsDropFrame = false);
     TimeCode(float Seconds, uint32_t FramesMax = 0, flags Flags = {}, bool Truncate = false, bool TimeIsDropFrame = false) : TimeCode((double)Seconds, FramesMax, Flags, Truncate, TimeIsDropFrame) {}
+    TimeCode(double Seconds, uint32_t FramesMax, flags Flags, rounding Rounding, bool TimeIsDropFrame = false);
+    TimeCode(float Seconds, uint32_t FramesMax, flags Flags, rounding Rounding, bool TimeIsDropFrame = false) : TimeCode((double)Seconds, FramesMax, Flags, Rounding, TimeIsDropFrame) {}
     TimeCode(const string_view& Value, uint32_t FramesMax = 0, flags Flags = {}, bool Ignore1001FromDropFrame = false);
     TimeCode(const char* Value, uint32_t FramesMax = 0, flags Flags = {}, bool Ignore1001FromDropFrame = false) : TimeCode(string_view(Value, std::strlen(Value)), FramesMax, Flags, Ignore1001FromDropFrame) {}
     TimeCode(const std::string& Value, uint32_t FramesMax = 0, flags Flags = {}, bool Ignore1001FromDropFrame = false) : TimeCode(string_view(Value.c_str(), Value.size()), FramesMax, Flags, Ignore1001FromDropFrame) {}
@@ -263,6 +265,8 @@ public:
         a -= b;
         return a;
     }
+    // Comparison of the displayed values (hours, minutes, seconds, part of the second), 1.001 and drop frame are ignored:
+    // 00:00:01:00 at 30 fps and at 29.97 fps are equal, use ToSeconds() for comparing the real time
     // Unset values are equal, and less than any set value
     bool operator== (const TimeCode& tc) const { return Compare(tc) == 0; }
     bool operator!= (const TimeCode& tc) const { return Compare(tc) != 0; }
@@ -276,7 +280,23 @@ public:
     int FromString(const std::string& Value, bool Ignore1001FromDropFrame = false) { return FromString(string_view(Value.c_str(), Value.size()), Ignore1001FromDropFrame); }
     int FromFrames(uint64_t Value);
     int FromFrames(int64_t Value);
+
+    // Rounding of seconds, important before 0. Example at 25 fps, a frame lasts 0.04 second:
+    //
+    //   Seconds   -0.08     -0.04       0        0.04      0.08
+    //               |---------|---------|---------|---------|
+    //   Frame           -2        -1         0         1
+    //
+    // Frame N starts at N * 0.04, so a time just before 0 (e.g. -0.01) is in frame -1, not in frame 0
+    // - Floor:    start of the frame containing the time, -0.01 is -00:00:00:01. To be used for a position
+    // - Ceil:     first frame starting at this time or later, -0.01 is 00:00:00:00
+    // - Nearest:  frame with the nearest start, -0.01 is 00:00:00:00, -0.03 is -00:00:00:01
+    // - Truncate: toward 0, same as Floor after 0 but same as Ceil before 0. -0.01 is 00:00:00:00, so frame 0 would
+    //             contain everything between -0.04 and 0.04, twice the duration of the other frames.
+    //             To be used for a duration, a negative one having the same value as the positive one
     int FromSeconds(double Value, bool Truncate = false, bool TimeIsDropFrame = false);
+    int FromSeconds(double Value, rounding Rounding, bool TimeIsDropFrame = false);
+
 
     std::string ToString() const;
     int64_t ToFrames() const;
@@ -332,6 +352,7 @@ private:
     TimeCode& SetUndefined(bool Value = true) { Flags_.set(flags::IsUndefined_, Value); return *this; }
 
     int Compare(const TimeCode& b) const; // Negative if less than b, 0 if equal, positive if greater
+    int FromSeconds_Direction(double Value, int Direction, bool TimeIsDropFrame); // Negative is toward 0, 0 is nearest, positive is away from 0
     void PlusOne();
     void MinusOne();
 };

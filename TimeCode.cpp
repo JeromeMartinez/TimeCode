@@ -71,6 +71,14 @@ TimeCode::TimeCode(double GetSeconds, uint32_t FramesMax, flags Flags, bool Trun
 }
 
 //---------------------------------------------------------------------------
+TimeCode::TimeCode(double GetSeconds, uint32_t FramesMax, flags Flags, rounding Rounding, bool TimeIsDropFrame)
+    : FramesMax_(FramesMax)
+    , Flags_(Flags.SetValid())
+{
+    FromSeconds(GetSeconds, Rounding, TimeIsDropFrame);
+}
+
+//---------------------------------------------------------------------------
 TimeCode::TimeCode(const string_view& Value, uint32_t FramesMax, flags Flags, bool Ignore1001FromDropFrame)
     : FramesMax_(FramesMax)
     , Flags_(Flags.SetValid())
@@ -720,14 +728,31 @@ int TimeCode::FromFrames(int64_t Frames)
 //---------------------------------------------------------------------------
 int TimeCode::FromSeconds(double Seconds, bool Truncate, bool TimeIsDropFrame)
 {
+    return FromSeconds_Direction(Seconds, Truncate ? -1 : 0, TimeIsDropFrame);
+}
+
+//---------------------------------------------------------------------------
+int TimeCode::FromSeconds(double Seconds, rounding Rounding, bool TimeIsDropFrame)
+{
+    if (Rounding == Nearest)
+        return FromSeconds_Direction(Seconds, 0, TimeIsDropFrame);
+
+    // The direction is on the absolute value, so it depends on the sign:
+    // a time just before 0 is in frame -1, so Floor is away from 0 before 0 and toward 0 after 0, Ceil is the opposite
+    return FromSeconds_Direction(Seconds, (Rounding == Floor) == (Seconds < 0) ? 1 : -1, TimeIsDropFrame);
+}
+
+//---------------------------------------------------------------------------
+int TimeCode::FromSeconds_Direction(double Seconds, int Direction, bool TimeIsDropFrame)
+{
     // Sign
     auto IsSigned = Seconds < 0;
     if (IsSigned)
         Seconds = -Seconds;
 
     // Seconds to frames
-    double FrameCountF = Seconds * ((int64_t)GetFramesMax() + 1) / ((!TimeIsDropFrame && Is1001fps()) ? 1.001 : 1) + (Truncate ? 0.0 : 0.5);
-    if (FrameCountF > (double)numeric_limits<int64_t>::max() || FrameCountF < (double)numeric_limits<int64_t>::min())
+    double FrameCountF = Seconds * ((int64_t)GetFramesMax() + 1) / ((!TimeIsDropFrame && Is1001fps()) ? 1.001 : 1) + (Direction ? 0.0 : 0.5);
+    if (!(FrameCountF < (double)numeric_limits<int64_t>::max()))
     {
         *this = TimeCode();
         return 1;
@@ -736,6 +761,8 @@ int TimeCode::FromSeconds(double Seconds, bool Truncate, bool TimeIsDropFrame)
 
     // Manage rounding errors, that makes FromSeconds(ToSeconds()) neutral (symetry)
     if (FrameCountF / (FrameCountI + 1) > (double)0.999999999999999)
+        FrameCountI++;
+    else if (Direction > 0 && FrameCountF - FrameCountI > FrameCountF * 0.000000000000001)
         FrameCountI++;
 
     // Compute time code from frames, managing the need to consider time with also drop frames
@@ -749,7 +776,17 @@ int TimeCode::FromSeconds(double Seconds, bool Truncate, bool TimeIsDropFrame)
         SetDropFrame();
         auto Dropped = (1 + GetFramesMax() / 30) << 1;
         if (GetMinutes() % 10 && !GetSeconds() && GetFrames() < Dropped)
-            SetFrames(Dropped); // This time code does not exist, using the next one
+        {
+            // This time code does not exist, using the previous or next one
+            if (Direction < 0)
+            {
+                SetMinutes(GetMinutes() - 1);
+                SetSeconds(59);
+                SetFrames(GetFramesMax());
+            }
+            else
+                SetFrames(Dropped);
+        }
     }
 
     return 0;
