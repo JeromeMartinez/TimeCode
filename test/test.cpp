@@ -332,6 +332,18 @@ static void test_arithmetic()
             }
     check((TimeCode("23:59:59:24", 24, TimeCode::Wrapped24Hours()) + (int64_t)1).ToString(), "00:00:00:00", "sum with a frame count, wrap");
 
+    // Each byte value at each position
+    for (size_t Pos = 0; Pos < 11; Pos++)
+        for (int Byte = 0; Byte < 256; Byte++)
+        {
+            std::string Value = "01:02:03:04";
+            Value[Pos] = (char)Byte;
+            const bool IsSeparator = Pos % 3 == 2;
+            const int Max = Pos == 3 || Pos == 6 ? '5' : Pos == 9 ? '2' : '9';
+            const bool Expected = IsSeparator ? (Byte == ':' || (Pos == 8 && (Byte == ';' || Byte == '.' || Byte == ','))) : (Byte >= '0' && Byte <= Max);
+            check(TimeCode(Value, 29).IsValid(), Expected, "byte value " + std::to_string(Byte) + " at position " + std::to_string(Pos));
+        }
+
     // Formatting limits
     check(TimeCode(4294967295u, 59, 59, 4294967294u, 4294967294u, TimeCode::Negative().Timed()).ToString(), "-4294967295:59:59.4294967294S4294967295", "longest string");
     check(TimeCode(123, 4, 5, 6, 119).ToString(), "123:04:05:006", "3 digits for hours and frames");

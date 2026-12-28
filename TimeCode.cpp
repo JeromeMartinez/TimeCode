@@ -323,6 +323,16 @@ static bool Is_Digits2(const char* Value)
 }
 
 //---------------------------------------------------------------------------
+// Check the 8 characters of hh:mm:ss in one time
+static bool Is_HhMmSs(const char* Value)
+{
+    uint64_t Digits;
+    memcpy(&Digits, Value, 8);
+    Digits ^= 0x30303A30303A3030ULL; // "00:00:00", same in both directions so for all byte orders. Digits are now 0 to 9 and separators 0
+    return !(((Digits + 0x76767F76767F7676ULL) | Digits) & 0x8080808080808080ULL); // The high bit is set if more than 9 (digits) or 0 (separators)
+}
+
+//---------------------------------------------------------------------------
 int TimeCode::FromString(const string_view& V, bool Ignore1001FromDropFrame)
 {
     const char* Value = V.data();
@@ -364,12 +374,7 @@ int TimeCode::FromString(const string_view& V, bool Ignore1001FromDropFrame)
     }
 
     //hh:mm:ss;ff or hh:mm:ss.zzzzzzzzzSfffffffff formats
-    if (Length > 7
-        && Is_Digits2(Value)
-        && Value[2] == ':'
-        && Is_Digits2(Value + 3)
-        && Value[5] == ':'
-        && Is_Digits2(Value + 6))
+    if (Length > 7 && Is_HhMmSs(Value))
     {
         if (Length > 8)
         {
