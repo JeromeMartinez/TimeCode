@@ -220,7 +220,10 @@ public:
     }
     TimeCode& operator ++()
     {
-        IsNegative() ? MinusOne() : PlusOne();
+        if (IsSet() && !IsNegative() && Frames_ < FramesMax_)
+            Frames_++; // Fast path, same second
+        else
+            IsNegative() ? MinusOne() : PlusOne();
         return *this;
     }
     TimeCode operator ++(int)
@@ -231,7 +234,10 @@ public:
     }
     TimeCode& operator --()
     {
-        IsNegative() ? PlusOne() : MinusOne();
+        if (IsSet() && !IsNegative() && Frames_ && (Seconds_ || !IsDropFrame()))
+            Frames_--; // Fast path, same second. First second of a minute may have dropped frame numbers
+        else
+            IsNegative() ? PlusOne() : MinusOne();
         return *this;
     }
     TimeCode operator --(int)

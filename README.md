@@ -142,7 +142,7 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Parse | Format | Parse, add, format | Increment | Extra size |
 |---|---:|---:|---:|---:|---:|
-| **This library** | 75.3 | 46.0 | 32.6 | 514.4 | 9.1 KB |
+| **This library** | 73.4 | 45.4 | 32.1 | 956.0 | 9.1 KB |
 | tcutils | 47.7 | 22.6 | 13.6 | 293.9 | 7.6 KB |
 | opentime | 6.6 | 4.4 | 2.5 | - | 16.4 KB |
 | libvtc | 30.3 | 4.4 | 3.8 | 100.1 | 5.3 KB |
@@ -153,7 +153,7 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Parse | Format | Parse, add, format | Increment | Extra size |
 |---|---:|---:|---:|---:|---:|
-| **This library** | 65.7 | 42.5 | 31.7 | 525.2 | 9.1 KB |
+| **This library** | 64.6 | 42.5 | 32.4 | 769.2 | 9.1 KB |
 | tcutils | 46.8 | 21.5 | 13.0 | 266.6 | 7.6 KB |
 | opentime | 6.6 | 4.2 | 2.4 | - | 16.4 KB |
 | libvtc | 28.0 | 3.9 | 3.4 | 90.8 | 5.3 KB |
