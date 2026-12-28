@@ -94,13 +94,23 @@ int main(int argc, char* argv[])
                         Speeds[i][Operation] = std::max(Speeds[i][Operation], (double)Count / 1e6 / Time);
                     }
                 }
+        // No decimal if all the values of the column are more than 10
+        int Decimals[5] = {};
+        for (size_t i = 0; Libraries[i]; i++)
+        {
+            for (int Operation = 0; Operation < 4; Operation++)
+                if (Speeds[i][Operation] && Speeds[i][Operation] <= 10)
+                    Decimals[Operation] = 1;
+            if (i < Sizes.size() && Sizes[i] <= 10000)
+                Decimals[4] = 1;
+        }
         for (size_t i = 0; Libraries[i]; i++)
         {
             printf("| %s |", Libraries[i]->Name);
-            for (double Speed : Speeds[i])
-                Speed ? printf(" %.1f |", Speed) : printf(" - |");
+            for (int Operation = 0; Operation < 4; Operation++)
+                Speeds[i][Operation] ? printf(" %.*f |", Decimals[Operation], Speeds[i][Operation]) : printf(" - |");
             if (i < Sizes.size())
-                printf(" %.1f KB |", Sizes[i] / 1000);
+                printf(" %.*f KB |", Decimals[4], Sizes[i] / 1000);
             printf("\n");
         }
     }
