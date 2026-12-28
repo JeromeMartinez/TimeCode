@@ -3,6 +3,7 @@
 // Each frame of the first 70 minutes and of 10 minutes around midnight is compared to a simple counter,
 // each frame of 24 hours if the environment variable TIMECODE_FULL_TEST is set
 #include "../TimeCode.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -17,8 +18,6 @@ static const bool Quick = false;
 //---------------------------------------------------------------------------
 static int Count = 0;
 static int Failed = 0;
-static int Known = 0;
-static int KnownFixed = 0;
 
 static void check(bool Result, const std::string& Name)
 {
@@ -35,13 +34,6 @@ static void check(const std::string& Result, const std::string& Expected, const 
 static void check(int64_t Result, int64_t Expected, const std::string& Name)
 {
     check(Result == Expected, Name + ", got " + std::to_string(Result) + " instead of " + std::to_string(Expected));
-}
-
-// Bug not fixed yet: listed, but not a failure. To be replaced by check() when fixed
-static void known_bug(bool Result, const char* Name)
-{
-    Result ? KnownFixed++ : Known++;
-    std::printf("%s: %s\n", Result ? "FIXED, replace known_bug() by check()" : "known bug", Name);
 }
 
 //---------------------------------------------------------------------------
@@ -100,8 +92,6 @@ struct counter
 };
 
 //---------------------------------------------------------------------------
-static bool Decrement60DropFrame_IsOk = true;
-
 static void test_each_frame(const rate& Rate, bool Full)
 {
     const std::string Name = Rate.Name() + ", ";
@@ -135,10 +125,7 @@ static void test_each_frame(const rate& Rate, bool Full)
             {
                 TimeCode Decremented(FromFields);
                 --Decremented;
-                if (Rate.Dropped > 2 && Counter.M % 10 && !Counter.S && Counter.F == Rate.Dropped)
-                    Decrement60DropFrame_IsOk &= Decremented == Previous;
-                else
-                    check(Decremented.ToString(), Previous.ToString(), Here + "decrement");
+                check(Decremented.ToString(), Previous.ToString(), Here + "decrement");
                 check(Previous < FromFields && FromFields > Previous && Previous != FromFields, Here + "comparison with the previous one");
             }
             Previous = FromFields;
@@ -188,7 +175,7 @@ static void test_invalid()
                 check(TimeCode(0, Minute, 0, Frame, Rate.FramesMax(), Rate.Flags()).IsValid() == (!(Minute % 10) || Frame >= Rate.Dropped), Name + ", dropped frame number");
     }
     check(!TimeCode("00:01:00;01", 29).IsValid(), "invalid, dropped frame number, string");
-    for (const char* Value : { "", "a", "garbage", "00:00:00:", "00:00:00:0", "00:00:00:00:00", "0:00:00:00", "00:00:0a:00", "00:00:00.", "1.s", "12a34f" })
+    for (const char* Value : { "", "a", "garbage", "00:00:00:", "00:00:00:0", "00:00:00:00:00", "0:00:00:00", "00:00:0a:00", "00:00:00.", "1.s", "12a34f", "oops", "s", "ms", "h", "f", "t", "12x4s", "1 s", "1x.5s", "1.5xs", "--1s", "-", "-s" })
         check(!TimeCode(Value, 24).IsValid(), std::string("invalid, \"") + Value + '"');
     check(!TimeCode().IsSet() && TimeCode().ToString().empty() && !TimeCode().ToFrames(), "default constructor");
 }
@@ -213,7 +200,12 @@ static void test_strings()
         { "1.5s",                    0, "00:00:01.5",                1500 },
         { "3661s",                   0, "01:01:01",               3661000 },
         { "1500ms",                  0, "00:00:01.500",              1500 },
+        { "2h",                      0, "02:00:00",               7200000 },
+        { "90m",                     0, "01:30:00",               5400000 },
+        { "-1.5s",                   0, "-00:00:01.5",              -1500 },
+        { "-90m",                    0, "-01:30:00",             -5400000 },
         { "36f",                    23, "00:00:01:12",               1500 },
+        { "-36f",                   23, "-00:00:01:12",             -1500 },
         { "36t",                    23, "00:00:01.12S24",            1500 },
     };
     for (const auto& Value : Values)
@@ -222,6 +214,20 @@ static void test_strings()
         check(TC.ToString(), Value.Expected, std::string("string, ") + Value.Value);
         check(TC.ToMilliseconds(), Value.Milliseconds, std::string("milliseconds, ") + Value.Value);
     }
+
+    // Nothing is kept from the previous value
+    for (const char* Previous : { "01:02:03:04", "-01:02:03:04", "--:--:--:--" })
+        for (const char* Value : { "2h", "90m", "5s", "36f", "00:00:01:12" })
+        {
+            TimeCode Reused(Previous, 24);
+            Reused.FromString(Value);
+            check(Reused.ToString(), TimeCode(Value, 24).ToString(), std::string("string, previous value, ") + Previous + ", " + Value);
+        }
+    TimeCode Undefined0("--:--:--:--", 24);
+    Undefined0.FromFrames((int64_t)25);
+    check(Undefined0.ToString(), "00:00:01:00", "from frames, undefined previous value");
+    check(TimeCode("1800f", 29, TimeCode::DropFrame().FPS1001()).ToString(), "00:01:00;02", "string, frame count, drop frame");
+    check(TimeCode("1800f", 29).ToString(), "00:01:00:00", "string, frame count, non drop frame");
 
     const TimeCode DropFrame("00:01:00;02", 29);
     check(DropFrame.IsDropFrame() && DropFrame.Is1001fps(), "string, drop frame, flags");
@@ -261,6 +267,82 @@ static void test_arithmetic()
     --Wrapped;
     check(Wrapped.ToString(), "23:59:59:24", "decrement of 0, wrapped");
 
+    TimeCode OneFps("00:00:00", 24);
+    --OneFps;
+    check(OneFps.ToString(), "-00:00:01", "decrement of 0, without frames");
+    TimeCode Fields("00:01:00;02", 29);
+    Fields.SetField();
+    --Fields;
+    check(Fields.ToString(), "00:00:59;14.1", "decrement, drop frame, field");
+
+    // Prefix and postfix
+    TC = TimeCode("00:00:01:00", 24);
+    check((TC++).ToString(), "00:00:01:00", "postfix increment, returned value");
+    check(TC.ToString(), "00:00:01:01", "postfix increment");
+    check((TC--).ToString(), "00:00:01:01", "postfix decrement, returned value");
+    check(TC.ToString(), "00:00:01:00", "postfix decrement");
+    check((++TC).ToString(), "00:00:01:01", "prefix increment, returned value");
+    check((--TC).ToString(), "00:00:01:00", "prefix decrement, returned value");
+
+    // Negative seconds
+    for (const rate& Rate : Rates)
+        for (int64_t Frame = -40000; Frame < 0; Frame += 7)
+        {
+            const TimeCode FromFrames(Frame, Rate.FramesMax(), Rate.Flags());
+            check(TimeCode(FromFrames.ToSeconds(), Rate.FramesMax(), Rate.Flags()).ToFrames(), Frame, "negative seconds, " + Rate.Name() + ", nearest");
+            check(TimeCode(FromFrames.ToSeconds(), Rate.FramesMax(), Rate.Flags(), true).ToFrames(), Frame, "negative seconds, " + Rate.Name() + ", truncated");
+        }
+    // Position of a time, before and after 0
+    for (const rate& Rate : Rates)
+        for (int64_t Frame = -40000; Frame <= 40000; Frame += 7)
+        {
+            const std::string Name = "rounding of seconds, " + Rate.Name() + ", " + std::to_string(Frame);
+            const double Begin = TimeCode(Frame, Rate.FramesMax(), Rate.Flags()).ToSeconds();
+            const double Duration = (Rate.Is1001 ? 1.001 : 1.0) / Rate.FrameRate;
+            check(TimeCode(Begin, Rate.FramesMax(), Rate.Flags(), TimeCode::Nearest).ToFrames(), Frame, Name + ", exact, nearest");
+            check(TimeCode(Begin, Rate.FramesMax(), Rate.Flags(), TimeCode::Floor).ToFrames(), Frame, Name + ", exact, floor");
+            check(TimeCode(Begin, Rate.FramesMax(), Rate.Flags(), TimeCode::Ceil).ToFrames(), Frame, Name + ", exact, ceil");
+            for (double Part : { 0.01, 0.49, 0.51, 0.99 })
+            {
+                const double Seconds = Begin + Part * Duration;
+                check(TimeCode(Seconds, Rate.FramesMax(), Rate.Flags(), TimeCode::Nearest).ToFrames(), Frame + (Part > 0.5), Name + ", nearest");
+                check(TimeCode(Seconds, Rate.FramesMax(), Rate.Flags(), TimeCode::Floor).ToFrames(), Frame, Name + ", floor");
+                check(TimeCode(Seconds, Rate.FramesMax(), Rate.Flags(), TimeCode::Ceil).ToFrames(), Frame + 1, Name + ", ceil");
+                check(TimeCode(Seconds, Rate.FramesMax(), Rate.Flags(), true).ToFrames(), Frame + (Frame < 0), Name + ", truncated");
+            }
+        }
+    static const struct { double Seconds; int64_t Nearest, Floor, Ceil, Truncate; } Documented[] = { { -0.03, -1, -1, 0, 0 }, { -0.01, 0, -1, 0, 0 }, { 0.01, 0, 0, 1, 0 }, { 0.03, 1, 0, 1, 0 } };
+    for (const auto& Value : Documented)
+    {
+        check(TimeCode(Value.Seconds, 24).ToFrames(), Value.Nearest, "documented rounding, nearest");
+        check(TimeCode(Value.Seconds, 24, TimeCode::flags(), TimeCode::Floor).ToFrames(), Value.Floor, "documented rounding, floor");
+        check(TimeCode(Value.Seconds, 24, TimeCode::flags(), TimeCode::Ceil).ToFrames(), Value.Ceil, "documented rounding, ceil");
+        check(TimeCode(Value.Seconds, 24, TimeCode::flags(), true).ToFrames(), Value.Truncate, "documented rounding, truncated");
+    }
+    check(TimeCode(-0.01f, 24, TimeCode::flags(), TimeCode::Floor).ToString(), "-00:00:00:01", "rounding of seconds, float");
+    check(!TimeCode(1e300, 24).IsValid() && !TimeCode(-1e300, 24).IsValid() && !TimeCode(std::nan(""), 24).IsValid(), "seconds out of range");
+    check(!TimeCode(-0.01, 24).IsNegative(), "negative seconds, rounded to 0");
+
+    // Nominal time: seconds of the fields, without 1.001 and dropped frame numbers
+    for (const rate& Rate : Rates)
+        for (int64_t Frame = 0; Frame < 40000; Frame += 7)
+        {
+            const TimeCode FromFrames(Frame, Rate.FramesMax(), Rate.Flags());
+            if (Rate.Dropped)
+                check(TimeCode(FromFrames.ToSeconds(true), Rate.FramesMax(), Rate.Flags(), false, true).ToString(), FromFrames.ToString(), "nominal seconds, " + Rate.Name());
+        }
+    check(TimeCode(60.0, 29, TimeCode::DropFrame().FPS1001(), false, true).ToString(), "00:01:00;02", "nominal seconds, dropped frame number");
+    check(TimeCode(60.0, 29, TimeCode::DropFrame().FPS1001(), TimeCode::Ceil, true).ToString(), "00:01:00;02", "nominal seconds, dropped frame number, ceil");
+    check(TimeCode(60.0, 29, TimeCode::DropFrame().FPS1001(), TimeCode::Floor, true).ToString(), "00:00:59;29", "nominal seconds, dropped frame number, floor");
+    check(TimeCode(-60.0, 29, TimeCode::DropFrame().FPS1001(), TimeCode::Floor, true).ToString(), "-00:01:00;02", "nominal seconds, dropped frame number, negative, floor");
+
+    // Milliseconds and seconds
+    for (const rate& Rate : Rates)
+    {
+        const TimeCode TC1(1, 0, 0, 0, Rate.FramesMax(), Rate.Flags());
+        check(TC1.ToMilliseconds(), (int64_t)(TC1.ToSeconds() * 1000 + 0.5), "milliseconds and seconds, " + Rate.Name());
+    }
+
     // Same frame rate
     for (int64_t A = -2000; A <= 2000; A += 37)
         for (int64_t B = -2000; B <= 2000; B += 41)
@@ -277,8 +359,6 @@ static void test_arithmetic()
     for (const rate& Rate1 : Rates)
         for (const rate& Rate2 : Rates)
         {
-            if (Rate1.FrameRate == Rate2.FrameRate && Rate1.Is1001 != Rate2.Is1001)
-                continue; // See test_known_bugs()
             const TimeCode TC1((int64_t)100003, Rate1.FramesMax(), Rate1.Flags());
             const TimeCode TC2((int64_t)50021, Rate2.FramesMax(), Rate2.Flags());
             const double Sum = (TC1 + TC2).ToSeconds() - (TC1.ToSeconds() + TC2.ToSeconds());
@@ -298,6 +378,19 @@ static void test_arithmetic()
     check(Rescaled.ToRescaled(29).ToString(), "00:00:10:14", "rescale, nearest");
     check(Rescaled.ToRescaled(29, {}, TimeCode::Floor).ToString(), "00:00:10:14", "rescale, floor");
     check(Rescaled.ToRescaled(29, {}, TimeCode::Ceil).ToString(), "00:00:10:15", "rescale, ceil");
+    check(!TimeCode().ToRescaled(24).IsValid(), "rescale, unset value");
+    check(TimeCode("--:--:--:--", 24).ToRescaled(29, TimeCode::DropFrame()).ToString(), "--:--:--;--", "rescale, undefined value");
+
+    // -4 to 4 frames at 60 fps are -2 to 2 frames at 30 fps: half away from 0, toward -infinity, toward +infinity
+    static const int64_t Halves[][3] = { { -2, -2, -2 }, { -2, -2, -1 }, { -1, -1, -1 }, { -1, -1, 0 }, { 0, 0, 0 }, { 1, 0, 1 }, { 1, 1, 1 }, { 2, 1, 2 }, { 2, 2, 2 } };
+    for (int64_t Frame = -4; Frame <= 4; Frame++)
+    {
+        const TimeCode TC60(Frame, 59);
+        check(TC60.ToRescaled(29).ToFrames(), Halves[Frame + 4][0], "rescale of " + std::to_string(Frame) + ", nearest");
+        check(TC60.ToRescaled(29, {}, TimeCode::Floor).ToFrames(), Halves[Frame + 4][1], "rescale of " + std::to_string(Frame) + ", floor");
+        check(TC60.ToRescaled(29, {}, TimeCode::Ceil).ToFrames(), Halves[Frame + 4][2], "rescale of " + std::to_string(Frame) + ", ceil");
+    }
+    check(TimeCode((int64_t)-24000, 23, TimeCode::FPS1001()).ToRescaled(23).ToFrames(), -24024, "rescale, negative, 23.976 to 24");
     check(TimeCode("01:00:00;00", 29).ToRescaled(29, TimeCode::FPS1001()).ToString(), "00:59:56:12", "rescale, drop frame to non drop frame");
     check(TimeCode((int64_t)24000, 23, TimeCode::FPS1001()).ToRescaled(23).ToFrames(), 24024, "rescale, 23.976 to 24");
 }
@@ -305,7 +398,7 @@ static void test_arithmetic()
 //---------------------------------------------------------------------------
 static void test_comparisons()
 {
-    static const char* const Values[] = { "00:02:03:04", "01:01:03:04", "01:02:02:04", "01:02:03:03", "01:02:03:04", "01:02:03:05", "01:02:04:04", "01:03:03:04", "02:02:03:04" };
+    static const char* const Values[] = { "", "-01:02:03:05", "-01:02:03:04", "-00:00:00:01", "00:00:00:00", "00:00:00:01", "00:02:03:04", "01:01:03:04", "01:02:02:04", "01:02:03:03", "01:02:03:04", "01:02:03:05", "01:02:04:04", "01:03:03:04", "02:02:03:04" };
     const int Size = sizeof(Values) / sizeof(*Values);
     for (int i = 0; i < Size; i++)
         for (int j = 0; j < Size; j++)
@@ -318,28 +411,12 @@ static void test_comparisons()
         }
     const TimeCode Half24("00:00:01:12", 23), Half30("00:00:01:15", 29), More30("00:00:01:16", 29);
     check(Half24 == Half30 && Half24 <= Half30 && Half24 >= Half30, "comparison, same time with different frame rates");
+    const TimeCode Negative24("-00:00:01:12", 23), Negative30("-00:00:01:15", 29);
+    check(Negative24 == Negative30 && Negative24 != Half24 && Negative24 > TimeCode("-00:00:01:16", 29), "comparison, negative, different frame rates");
+    check(TimeCode("-00:00:00:00", 24) == TimeCode("00:00:00:00", 24), "comparison, 0 and -0");
+    check(TimeCode() == TimeCode("--:--:--:--", 24), "comparison, unset values");
+    check(TimeCode("00:00:00.999999999") > TimeCode("00:00:00.99999999") && TimeCode("00:00:00.500000000") == TimeCode("00:00:00.5"), "comparison, high frame rates");
     check(Half24 < More30 && More30 > Half24 && Half24 != More30, "comparison, different frame rates");
-}
-
-//---------------------------------------------------------------------------
-static void test_known_bugs()
-{
-    known_bug(Decrement60DropFrame_IsOk, "decrement, drop frame at more than 30 fps, 00:01:00;04 at 60 fps should become 00:00:59;59");
-    known_bug(TimeCode((int64_t)-25, 24) != TimeCode((int64_t)25, 24) && TimeCode((int64_t)-50, 24) < TimeCode((int64_t)25, 24), "comparison, the sign is ignored");
-    known_bug(!TimeCode("oops", 24).IsValid() && !TimeCode("12x4s", 24).IsValid(), "string, characters before the unit (h, m, s, ms) are not checked");
-    TimeCode Reused(1, 2, 3, 4, 24), Reused2(Reused);
-    Reused.FromString("2h");
-    Reused2.FromString("90m");
-    known_bug(Reused.ToString() == "02:00:00" && Reused2.ToString() == "01:30:00", "string, minutes and seconds are not set with \"2h\", seconds with \"90m\" (not initialized with the constructor)");
-    const TimeCode Hour30("01:00:00:00", 29), Hour2997("01:00:00:00", 29, TimeCode::FPS1001());
-    known_bug((Hour30 + Hour2997).ToSeconds() > 7203.5, "sum and difference, 1.001 is ignored if it is the only difference between the frame rates");
-    const TimeCode DropFrame30("01:00:00;00", 29, {}, true);
-    known_bug(DropFrame30.ToMilliseconds() == (int64_t)(DropFrame30.ToSeconds() * 1000 + 0.5), "ToMilliseconds() and ToSeconds() differ by 1.001 with drop frame without the FPS1001 flag");
-    known_bug(TimeCode(-1.0, 24).ToFrames() == -25, "from seconds, the sign is lost");
-    known_bug(TimeCode((int64_t)-25, 24).ToRescaled(29).ToFrames() == -30, "rescale, negative values become invalid");
-    known_bug(TimeCode() != TimeCode("00:00:00:00", 24), "comparison, an unset value is equal to 00:00:00:00");
-    TimeCode TC("00:00:01:00", 24);
-    known_bug((TC++).ToString() == "00:00:01:00", "TC++ and TC-- return the new value instead of the old one");
 }
 
 //---------------------------------------------------------------------------
@@ -352,8 +429,7 @@ int main()
     test_strings();
     test_arithmetic();
     test_comparisons();
-    test_known_bugs();
 
-    std::printf("%d checks, %d failed, %d known bugs\n", Count, Failed, Known);
-    return Failed || KnownFixed ? 1 : 0;
+    std::printf("%d checks, %d failed\n", Count, Failed);
+    return Failed ? 1 : 0;
 }

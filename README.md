@@ -44,7 +44,19 @@ the frame rate minus 1: 23 for 24 fps, 24 for 25 fps, 29 for 30 fps. The
 | Fields | `TimeCode(1, 2, 3, 4, 24)` | `01:02:03:04` |
 | Frame count | `TimeCode(107892, 29, TimeCode::DropFrame().FPS1001())` | `01:00:00;00` |
 | Seconds | `TimeCode(1.5, 23)` | `00:00:01:12` |
+| Seconds, frame containing this time | `TimeCode(-0.01, 24, TimeCode::flags(), TimeCode::Floor)` | `-00:00:00:01` |
 | String | `TimeCode("01:02:03:04", 24)` | `01:02:03:04` |
+
+Seconds are rounded to the nearest frame by default. A time just before 0 is in
+frame -1, not in frame 0: use `Floor` to get the frame containing a time. Example
+at 25 fps, each frame lasting 0.04 second:
+
+| Seconds | `Nearest` | `Floor` | `Ceil` | `true` (truncate, toward 0) |
+|---:|---:|---:|---:|---:|
+| -0.03 | -1 | -1 | 0 | 0 |
+| -0.01 | 0 | -1 | 0 | 0 |
+| 0.01 | 0 | 0 | 1 | 0 |
+| 0.03 | 1 | 0 | 1 | 0 |
 
 Accepted strings:
 
@@ -97,8 +109,10 @@ TimeCode("00:00:01:12", 23) == TimeCode("00:00:01:15", 29); // true, 1.5 seconds
 ```
 
 `ToRescaled()` rounds to the nearest frame by default, `Floor` and `Ceil` are
-also available. The sum or difference of time codes with different frame rates
-has a frame rate in which both are exact.
+also available. Comparisons use hours, minutes, seconds and frames, the 1/1.001
+factor is ignored; an unset value is less than any other one. The sum or
+difference of time codes with different frame rates has a frame rate in which both
+are exact.
 
 ## Tests
 
@@ -111,8 +125,7 @@ TIMECODE_FULL_TEST=1 make test  # each frame of 24 hours
 With 17 frame rates from 24 to 120 fps, drop frame or not, each time code is
 compared to a simple counter: frame count, string, increment and decrement,
 wrap at midnight, conversion to and from seconds. Invalid values, arithmetic with
-different frame rates and comparisons are also tested. Bugs not fixed yet are
-listed as known bugs.
+different frame rates and comparisons are also tested.
 
 ## Benchmark
 
@@ -129,10 +142,10 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Parse | Format | Parse, add, format | Increment | Extra size |
 |---|---:|---:|---:|---:|---:|
-| **This library** | 64.1 | 11.7 | 9.8 | 566.3 | 12.9 KB |
-| tcutils | 47.6 | 22.4 | 13.4 | 251.8 | 7.6 KB |
+| **This library** | 63.6 | 11.8 | 10.1 | 499.0 | 12.9 KB |
+| tcutils | 47.3 | 22.8 | 13.4 | 260.9 | 7.6 KB |
 | opentime | 6.7 | 4.4 | 2.5 | - | 16.4 KB |
-| libvtc | 30.1 | 4.4 | 3.8 | 102.6 | 5.3 KB |
+| libvtc | 29.8 | 4.4 | 3.8 | 102.5 | 5.3 KB |
 | libtimecode | 9.6 | 5.0 | 3.3 | 264.3 | 4.2 KB |
 | FFmpeg libavutil | 4.7 | 5.2 | 2.4 | - | 12.0 KB |
 
@@ -140,11 +153,11 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Parse | Format | Parse, add, format | Increment | Extra size |
 |---|---:|---:|---:|---:|---:|
-| **This library** | 58.1 | 9.4 | 8.0 | 577.7 | 12.9 KB |
-| tcutils | 45.7 | 21.3 | 12.8 | 244.0 | 7.6 KB |
-| opentime | 6.6 | 4.2 | 2.4 | - | 16.4 KB |
-| libvtc | 27.4 | 3.9 | 3.4 | 91.7 | 5.3 KB |
-| libtimecode | 9.5 | 5.8 | 3.5 | 242.8 | 4.2 KB |
+| **This library** | 59.3 | 9.6 | 8.1 | 508.4 | 12.9 KB |
+| tcutils | 46.1 | 21.2 | 12.8 | 244.0 | 7.6 KB |
+| opentime | 6.7 | 4.2 | 2.4 | - | 16.4 KB |
+| libvtc | 27.9 | 3.9 | 3.4 | 92.9 | 5.3 KB |
+| libtimecode | 9.5 | 5.8 | 3.5 | 242.7 | 4.2 KB |
 | FFmpeg libavutil | 4.7 | 4.8 | 2.3 | - | 12.0 KB |
 
 - Parse: string to frame count. Format: frame count to string. Parse, add, format:
@@ -159,7 +172,7 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Pros | Cons |
 |---|---|---|
-| **This library** | Fastest parsing and increment<br>Any frame rate, drop frame up to 120 fps<br>Calculations with different frame rates<br>Also time stamps, up to 1 ns<br>2 files, no exception, no dependency | Formatting 2 times slower than tcutils<br>One of the biggest (12.9 KB)<br>Frame rate provided as a maximum frame number, unusual<br>Known bugs, mainly with negative values (see the tests) |
+| **This library** | Fastest parsing and increment<br>Any frame rate, drop frame up to 120 fps<br>Calculations with different frame rates<br>Also time stamps, up to 1 ns<br>2 files, no exception, no dependency | Formatting 2 times slower than tcutils<br>One of the biggest (12.9 KB)<br>Frame rate provided as a maximum frame number, unusual |
 | [tcutils](https://github.com/DolbyLaboratories/tcutils) | Fastest formatting<br>Strict: invalid content is rejected<br>Conversion to and from audio samples<br>Small (7.6 KB) | Fixed list of frame rates, no 47.95, 59.94 and 119.88<br>C++17, errors are exceptions<br>No calculation with different frame rates<br>No negative values, wraps at 24 or 100 hours |
 | [opentime](https://github.com/AcademySoftwareFoundation/OpenTimelineIO) (OpenTimelineIO) | Time ranges and transforms<br>Calculations with different frame rates<br>Widely used in post-production, active | C++17, part of a bigger project<br>Biggest (16.4 KB), slow<br>Time codes up to 60 fps<br>Negative time codes are not formatted, wraps at 24 hours<br>Accepts time codes which do not exist in drop frame (`00:01:00;00`) and more than 59 minutes |
 | [libvtc](https://github.com/jthwho/libvtc) | C, small (5.3 KB)<br>Up to 120 fps, other frame rates can be created<br>LTC audio and SMPTE ST 12 ancillary data | Several files to build<br>Validity to be checked by a separate function<br>No negative values, wrong results instead of an error<br>Hours are limited to 255<br>Recent and little used |
@@ -189,6 +202,49 @@ Handling of unusual content, with the usual function of each library:
 | libvtc | MIT | 9ac0f87 |
 | libtimecode | LGPL-3.0-or-later | 85af0c9 |
 | FFmpeg libavutil | LGPL-2.1-or-later | d669cfd |
+
+### Differences with tcutils
+
+Both libraries give the same time codes for the same frame counts and strings. They
+differ on purpose for the following points.
+
+**Audio samples.** At 29.97 fps and 48 kHz a frame lasts 1601.6 samples, so most
+frames do not start exactly on a sample. tcutils has a specific constructor for
+samples and considers that a frame starts on the nearest sample; this library uses
+the exact time in seconds.
+
+| Frame | Exact start | Start in tcutils |
+|---:|---:|---:|
+| 1 | 1601.6 | 1602 |
+| 2 | 3203.2 | 3203 |
+| 3 | 4804.8 | 4805 |
+| 4 | 6406.4 | 6406 |
+| 5 | 8008 | 8008 |
+
+- Frame containing a sample: sample 3203 is in frame 2 for tcutils, in frame 1 with
+  `TimeCode(3203 / 48000.0, 29, TimeCode::FPS1001(), TimeCode::Floor)`, because the
+  exact start is 0.2 sample later. This concerns 2 samples each 5 frames. Add half a
+  sample to get the result of tcutils: `(3203 + 0.5) / 48000`.
+- Nearest frame: tcutils uses the middle of the rounded starts, this library the
+  exact middle. Between frames 4 and 5 the middle is 7207 for tcutils (half goes to
+  the next frame) and 7207.2 here, so sample 7207 is frame 5 for tcutils and frame 4
+  here. This concerns 1 sample each 5 frames. Half a sample must not be added there,
+  it would move the middle.
+- There is no difference if all the frames start on a sample, e.g. 24, 25 and 30 fps
+  or 23.976 fps at 48 kHz.
+
+**Time before 0.** tcutils has no negative time code, any time before 0 is an unset
+value. Here it is a negative time code: with `Floor`, sample -1 is `-00:00:00:01`.
+
+**Other differences**
+
+| | This library | tcutils |
+|---|---|---|
+| `--` on `00:00:00:00` | `-00:00:00:01`, or `23:59:59:24` with `Wrapped24Hours` | `23:59:59:24` by default |
+| After `23:59:59:24` | `24:00:00:00`, or `00:00:00:00` with `Wrapped24Hours` | `00:00:00:00` by default |
+| `<` with different frame rates | Same as `==`, on the displayed values | Exception |
+| `==` with different frame rates | Equal if hours, minutes and seconds are the same and the frame is at the same part of the second, e.g. `00:00:01:12` at 24 fps and `00:00:01:15` at 30 fps. 1.001 and drop frame are ignored, use `ToSeconds()` to compare the real time | Never equal |
+| Invalid value | Result to be checked with `IsValid()` | Exception |
 
 ## License
 
