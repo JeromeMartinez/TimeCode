@@ -228,8 +228,9 @@ public:
     }
     TimeCode operator ++(int)
     {
-        IsNegative() ? MinusOne() : PlusOne();
-        return *this;
+        TimeCode Previous(*this);
+        ++*this;
+        return Previous;
     }
     TimeCode& operator --()
     {
@@ -238,8 +239,9 @@ public:
     }
     TimeCode operator --(int)
     {
-        IsNegative() ? PlusOne() : MinusOne();
-        return *this;
+        TimeCode Previous(*this);
+        --*this;
+        return Previous;
     }
     friend TimeCode operator +(TimeCode a, const TimeCode& b)
     {
@@ -261,91 +263,13 @@ public:
         a -= b;
         return a;
     }
-    bool operator== (const TimeCode& tc) const
-    {
-        if (!IsSet() && !tc.IsSet())
-            return true;
-        return GetHours() == tc.GetHours()
-            && GetMinutes() == tc.GetMinutes()
-            && GetSeconds() == tc.GetSeconds()
-            && GetFrames() * (tc.GetFramesMax() + 1) == tc.GetFrames() * (GetFramesMax() + 1);
-    }
-    bool operator!= (const TimeCode& tc) const
-    {
-        return !(*this == tc);
-    }
-    bool operator< (const TimeCode& tc) const
-    {
-        uint64_t Total1 = ((uint64_t)GetHours()) << 16
-            | ((uint64_t)GetMinutes()) << 8
-            | ((uint64_t)GetSeconds());
-        uint64_t Total2 = ((uint64_t)tc.GetHours()) << 16
-            | ((uint64_t)tc.GetMinutes()) << 8
-            | ((uint64_t)tc.GetSeconds());
-        if (Total1 == Total2)
-        {
-            if (GetFramesMax() == tc.GetFramesMax())
-                return GetFrames() < tc.GetFrames();
-            uint64_t Mix1 = ((int64_t)GetFrames()) * (((int64_t)tc.GetFramesMax()) + 1);
-            uint64_t Mix2 = ((int64_t)tc.GetFrames()) * (((int64_t)GetFramesMax()) + 1);
-            return Mix1 < Mix2;
-        }
-        return Total1 < Total2;
-    }
-    bool operator> (const TimeCode& tc) const
-    {
-        uint64_t Total1 = ((uint64_t)GetHours()) << 16
-            | ((uint64_t)GetMinutes()) << 8
-            | ((uint64_t)GetSeconds());
-        uint64_t Total2 = ((uint64_t)tc.GetHours()) << 16
-            | ((uint64_t)tc.GetMinutes()) << 8
-            | ((uint64_t)tc.GetSeconds());
-        if (Total1 == Total2)
-        {
-            if (GetFramesMax() == tc.GetFramesMax())
-                return GetFrames() > tc.GetFrames();
-            uint64_t Mix1 = ((int64_t)GetFrames()) * (((int64_t)tc.GetFramesMax()) + 1);
-            uint64_t Mix2 = ((int64_t)tc.GetFrames()) * (((int64_t)GetFramesMax()) + 1);
-            return Mix1 > Mix2;
-        }
-        return Total1 > Total2;
-    }
-    bool operator<= (const TimeCode& tc) const
-    {
-        uint64_t Total1 = ((uint64_t)GetHours()) << 16
-            | ((uint64_t)GetMinutes()) << 8
-            | ((uint64_t)GetSeconds());
-        uint64_t Total2 = ((uint64_t)tc.GetHours()) << 16
-            | ((uint64_t)tc.GetMinutes()) << 8
-            | ((uint64_t)tc.GetSeconds());
-        if (Total1 == Total2)
-        {
-            if (GetFramesMax() == tc.GetFramesMax())
-                return GetFrames() <= tc.GetFrames();
-            uint64_t Mix1 = ((int64_t)GetFrames()) * (((int64_t)tc.GetFramesMax()) + 1);
-            uint64_t Mix2 = ((int64_t)tc.GetFrames()) * (((int64_t)GetFramesMax()) + 1);
-            return Mix1 <= Mix2;
-        }
-        return Total1 < Total2;
-    }
-    bool operator>= (const TimeCode& tc) const
-    {
-        uint64_t Total1 = ((uint64_t)GetHours()) << 16
-            | ((uint64_t)GetMinutes()) << 8
-            | ((uint64_t)GetSeconds());
-        uint64_t Total2 = ((uint64_t)tc.GetHours()) << 16
-            | ((uint64_t)tc.GetMinutes()) << 8
-            | ((uint64_t)tc.GetSeconds());
-        if (Total1 == Total2)
-        {
-            if (GetFramesMax() == tc.GetFramesMax())
-                return GetFrames() >= tc.GetFrames();
-            uint64_t Mix1 = ((int64_t)GetFrames()) * (((int64_t)tc.GetFramesMax()) + 1);
-            uint64_t Mix2 = ((int64_t)tc.GetFrames()) * (((int64_t)GetFramesMax()) + 1);
-            return Mix1 >= Mix2;
-        }
-        return Total1 > Total2;
-    }
+    // Unset values are equal, and less than any set value
+    bool operator== (const TimeCode& tc) const { return Compare(tc) == 0; }
+    bool operator!= (const TimeCode& tc) const { return Compare(tc) != 0; }
+    bool operator< (const TimeCode& tc) const { return Compare(tc) < 0; }
+    bool operator> (const TimeCode& tc) const { return Compare(tc) > 0; }
+    bool operator<= (const TimeCode& tc) const { return Compare(tc) <= 0; }
+    bool operator>= (const TimeCode& tc) const { return Compare(tc) >= 0; }
 
     int FromString(const string_view& Value, bool Ignore1001FromDropFrame = false);
     int FromString(const char* Value, bool Ignore1001FromDropFrame = false) { return FromString(string_view(Value, strlen(Value)), Ignore1001FromDropFrame); }
@@ -407,6 +331,7 @@ private:
     TimeCode& SetValid(bool Value = true) { Flags_.set(flags::IsValid_, Value); return *this; }
     TimeCode& SetUndefined(bool Value = true) { Flags_.set(flags::IsUndefined_, Value); return *this; }
 
+    int Compare(const TimeCode& b) const; // Negative if less than b, 0 if equal, positive if greater
     void PlusOne();
     void MinusOne();
 };

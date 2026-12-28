@@ -175,6 +175,27 @@ TimeCode& TimeCode::operator -=(const TimeCode& b)
 }
 
 //---------------------------------------------------------------------------
+int TimeCode::Compare(const TimeCode& b) const
+{
+    if (!IsSet() || !b.IsSet())
+        return (int)IsSet() - (int)b.IsSet();
+
+    // Absolute values
+    auto Seconds1 = (uint64_t)GetHours() * 3600 + GetMinutes() * 60 + GetSeconds();
+    auto Seconds2 = (uint64_t)b.GetHours() * 3600 + b.GetMinutes() * 60 + b.GetSeconds();
+    auto Frames1 = GetFrames() * ((uint64_t)b.GetFramesMax() + 1);
+    auto Frames2 = b.GetFrames() * ((uint64_t)GetFramesMax() + 1);
+    auto Result = Seconds1 != Seconds2 ? (Seconds1 < Seconds2 ? -1 : 1) : (Frames1 != Frames2 ? (Frames1 < Frames2 ? -1 : 1) : 0);
+
+    // Sign
+    if (IsNegative() == b.IsNegative())
+        return IsNegative() ? -Result : Result;
+    if (!Seconds1 && !Frames1 && !Seconds2 && !Frames2)
+        return 0; // 0 and -0
+    return IsNegative() ? -1 : 1;
+}
+
+//---------------------------------------------------------------------------
 void TimeCode::PlusOne()
 {
     if (!IsSet())
@@ -211,10 +232,8 @@ void TimeCode::MinusOne()
         return;
 
     uint32_t Temp = 0;
-    if (IsDropFrame() && GetMinutes() % 10 && !GetSeconds() && GetFrames() == (1 + (uint64_t)GetFramesMax() / 30) << 1)
-    {
-        Temp = 2 << (int)IsField();
-    }
+    if (IsDropFrame() && GetMinutes() % 10 && !GetSeconds())
+        Temp = (1 + GetFramesMax() / 30) << 1; // First frame number of the minute, the previous ones are dropped
     if (GetFrames() != Temp)
     {
         SetFrames(GetFrames() - 1);
@@ -235,13 +254,7 @@ void TimeCode::MinusOne()
                 if (IsWrapped24Hours())
                     SetHours(23);
                 else
-                {
-                    SetNegative();
-                    SetHours(0);
-                    SetMinutes(0);
-                    SetSeconds(0);
-                    SetFrames(1);
-                }
+                    FromFrames((int64_t)-1);
             }
             else
                 SetHours(GetHours() - 1);
@@ -472,6 +485,12 @@ int TimeCode::FromString(const string_view& V, bool Ignore1001FromDropFrame)
             S += c;
             i++;
         }
+        c = (unsigned char)Value[i];
+        if (i == Length ? !i : (c != '.' && c != ','))
+        {
+            *this = TimeCode();
+            return 1;
+        }
         switch (Unit)
         {
         case 'n':
@@ -488,16 +507,20 @@ int TimeCode::FromString(const string_view& V, bool Ignore1001FromDropFrame)
         case 'm':
             SetHours(S / 60);
             SetMinutes(S % 60);
+            SetSeconds(0);
             break;
         case 'h':
             SetHours(S);
+            SetMinutes(0);
+            SetSeconds(0);
             break;
         }
+        bool IsSigned = IsNegative();
         Flags_.reset();
+        SetNegative(IsSigned);
         SetTimed();
         SetValid();
-        c = (unsigned char)Value[i];
-        if (c == '.' || c == ',')
+        if (i != Length)
         {
             i++;
             if (i == Length)
@@ -702,7 +725,6 @@ int TimeCode::FromSeconds(double Seconds, bool Truncate, bool TimeIsDropFrame)
 {
     // Sign
     auto IsSigned = Seconds < 0;
-    SetNegative(IsSigned);
     if (IsSigned)
         Seconds = -Seconds;
 
@@ -722,7 +744,7 @@ int TimeCode::FromSeconds(double Seconds, bool Truncate, bool TimeIsDropFrame)
     // Compute time code from frames, managing the need to consider time with also drop frames
     if (TimeIsDropFrame && IsDropFrame())
         SetDropFrame(false);
-    auto Result = FromFrames(FrameCountI);
+    auto Result = FromFrames(IsSigned ? -FrameCountI : FrameCountI);
     if (TimeIsDropFrame && IsDropFrame())
         SetDropFrame();
 
@@ -732,31 +754,30 @@ int TimeCode::FromSeconds(double Seconds, bool Truncate, bool TimeIsDropFrame)
 //---------------------------------------------------------------------------
 TimeCode TimeCode::ToRescaled(uint32_t FramesMax, flags Flags, rounding Rounding) const
 {
-    auto Result = ToFrames();
-    auto FrameRate = (uint64_t)GetFramesMax() + 1;
+    auto Frames = ToFrames();
+    auto FrameRate = (int64_t)GetFramesMax() + 1;
     if (Is1001fps() != Flags.Is1001fps())
     {
-        Result *= int64_t(1000 + Is1001fps());
-        FrameRate *= int64_t(1000 + Flags.Is1001fps());
+        Frames *= 1000 + (int64_t)Is1001fps();
+        FrameRate *= 1000 + (int64_t)Flags.Is1001fps();
     }
-    Result *= (uint64_t)FramesMax + 1;
+    Frames *= (int64_t)FramesMax + 1;
+    auto Result = Frames / FrameRate; // Toward 0
+    auto Remain = Frames % FrameRate; // Same sign as Frames
     switch (Rounding)
     {
-    case Nearest:
-        Result += FrameRate / 2;
-        [[fallthrough]];
+    case Nearest: // Half is away from 0, as in FromSeconds()
+        if ((Remain < 0 ? -Remain : Remain) * 2 >= FrameRate)
+            Result += Remain < 0 ? -1 : 1;
+        break;
     case Floor:
-        Result /= FrameRate;
+        if (Remain < 0)
+            Result--;
         break;
     case Ceil:
-    {
-        auto NewResult = Result / FrameRate;
-        auto NewRemain = Result % FrameRate;
-        if (NewRemain)
-            NewResult++;
-        Result = NewResult;
+        if (Remain > 0)
+            Result++;
         break;
-    }
     }
     return TimeCode(Result, FramesMax, Flags);
 }
