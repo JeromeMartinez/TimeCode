@@ -212,16 +212,11 @@ public:
 
     //Operators
     TimeCode& operator +=(const TimeCode& b);
-    TimeCode& operator +=(const int64_t FrameCount)
-    {
-        FromFrames(ToFrames() + FrameCount);
-        return *this;
-    }
+    TimeCode& operator +=(const int64_t FrameCount);
     TimeCode& operator -=(const TimeCode& b);
     TimeCode& operator -=(const int64_t FrameCount)
     {
-        FromFrames(ToFrames() - FrameCount);
-        return *this;
+        return *this += -FrameCount;
     }
     TimeCode& operator ++()
     {

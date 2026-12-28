@@ -142,22 +142,22 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Parse | Format | Parse, add, format | Increment | Extra size |
 |---|---:|---:|---:|---:|---:|
-| **This library** | 63.6 | 11.8 | 10.1 | 499.0 | 12.9 KB |
-| tcutils | 47.3 | 22.8 | 13.4 | 260.9 | 7.6 KB |
-| opentime | 6.7 | 4.4 | 2.5 | - | 16.4 KB |
-| libvtc | 29.8 | 4.4 | 3.8 | 102.5 | 5.3 KB |
-| libtimecode | 9.6 | 5.0 | 3.3 | 264.3 | 4.2 KB |
+| **This library** | 70.2 | 46.1 | 31.1 | 514.4 | 9.3 KB |
+| tcutils | 47.7 | 22.6 | 13.6 | 293.9 | 7.6 KB |
+| opentime | 6.6 | 4.4 | 2.5 | - | 16.4 KB |
+| libvtc | 30.3 | 4.4 | 3.8 | 100.1 | 5.3 KB |
+| libtimecode | 9.6 | 5.0 | 3.3 | 264.9 | 4.2 KB |
 | FFmpeg libavutil | 4.7 | 5.2 | 2.4 | - | 12.0 KB |
 
 29.97 fps drop frame:
 
 | Library | Parse | Format | Parse, add, format | Increment | Extra size |
 |---|---:|---:|---:|---:|---:|
-| **This library** | 59.3 | 9.6 | 8.1 | 508.4 | 12.9 KB |
-| tcutils | 46.1 | 21.2 | 12.8 | 244.0 | 7.6 KB |
-| opentime | 6.7 | 4.2 | 2.4 | - | 16.4 KB |
-| libvtc | 27.9 | 3.9 | 3.4 | 92.9 | 5.3 KB |
-| libtimecode | 9.5 | 5.8 | 3.5 | 242.7 | 4.2 KB |
+| **This library** | 60.7 | 42.5 | 30.4 | 525.2 | 9.3 KB |
+| tcutils | 46.8 | 21.5 | 13.0 | 266.6 | 7.6 KB |
+| opentime | 6.6 | 4.2 | 2.4 | - | 16.4 KB |
+| libvtc | 28.0 | 3.9 | 3.4 | 90.8 | 5.3 KB |
+| libtimecode | 9.5 | 5.9 | 3.5 | 242.0 | 4.2 KB |
 | FFmpeg libavutil | 4.7 | 4.8 | 2.3 | - | 12.0 KB |
 
 - Parse: string to frame count. Format: frame count to string. Parse, add, format:
@@ -172,8 +172,8 @@ Intel Core i7-7800X, Ubuntu 26.04 in WSL 2, GCC 15.2 with `-O2`.
 
 | Library | Pros | Cons |
 |---|---|---|
-| **This library** | Fastest parsing and increment<br>Any frame rate, drop frame up to 120 fps<br>Calculations with different frame rates<br>Also time stamps, up to 1 ns<br>2 files, no exception, no dependency | Formatting 2 times slower than tcutils<br>One of the biggest (12.9 KB)<br>Frame rate provided as a maximum frame number, unusual |
-| [tcutils](https://github.com/DolbyLaboratories/tcutils) | Fastest formatting<br>Strict: invalid content is rejected<br>Conversion to and from audio samples<br>Small (7.6 KB) | Fixed list of frame rates, no 47.95, 59.94 and 119.88<br>C++17, errors are exceptions<br>No calculation with different frame rates<br>No negative values, wraps at 24 or 100 hours |
+| **This library** | Fastest for the 4 operations<br>Any frame rate, drop frame up to 120 fps<br>Calculations with different frame rates<br>Also time stamps, up to 1 ns<br>2 files, no exception, no dependency | Not the smallest (9.3 KB)<br>Frame rate provided as a maximum frame number, unusual |
+| [tcutils](https://github.com/DolbyLaboratories/tcutils) | Second fastest<br>Strict: invalid content is rejected<br>Conversion to and from audio samples<br>Small (7.6 KB) | Fixed list of frame rates, no 47.95, 59.94 and 119.88<br>C++17, errors are exceptions<br>No calculation with different frame rates<br>No negative values, wraps at 24 or 100 hours |
 | [opentime](https://github.com/AcademySoftwareFoundation/OpenTimelineIO) (OpenTimelineIO) | Time ranges and transforms<br>Calculations with different frame rates<br>Widely used in post-production, active | C++17, part of a bigger project<br>Biggest (16.4 KB), slow<br>Time codes up to 60 fps<br>Negative time codes are not formatted, wraps at 24 hours<br>Accepts time codes which do not exist in drop frame (`00:01:00;00`) and more than 59 minutes |
 | [libvtc](https://github.com/jthwho/libvtc) | C, small (5.3 KB)<br>Up to 120 fps, other frame rates can be created<br>LTC audio and SMPTE ST 12 ancillary data | Several files to build<br>Validity to be checked by a separate function<br>No negative values, wrong results instead of an error<br>Hours are limited to 255<br>Recent and little used |
 | [libtimecode](https://github.com/x42/libtimecode) | C, 1 file and 1 header, smallest (4.2 KB)<br>Any frame rate<br>Subframes, dates and time zones | Copyleft license<br>Drop frame at 29.97 fps only, and 35 wrong time codes per 24 hours (e.g. `00:39:00;00`)<br>Invalid content is changed, without error<br>No commit since 2017 |
