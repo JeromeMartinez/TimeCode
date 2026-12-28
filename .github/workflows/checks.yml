@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT
+name: Checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+# A new push cancels the run of the previous one on the same branch or pull request, except on main
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  Linux:
+    name: ${{ matrix.os }}, ${{ matrix.compiler }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, ubuntu-26.04-arm]
+        compiler: [g++, clang++]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test, C++11 and C++17
+        run: make test CXX=${{ matrix.compiler }} WARNINGS="-Wall -Wextra -Werror"
+
+  Sanitizers:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test with address and undefined behavior sanitizers
+        run: make test-sanitize
+      - name: Benchmark, only for checking that it builds and has right results
+        shell: bash # With pipefail
+        run: |
+          make bench 2>&1 | tee bench.log
+          ! grep "Wrong result" bench.log
+
+  BigEndian:
+    name: Big-endian (s390x, emulated)
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install the compiler and the emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-s390x-linux-gnu qemu-user
+      - name: Quick test
+        run: |
+          s390x-linux-gnu-g++ -std=c++11 -O2 -static -DTIMECODE_QUICK_TEST test/test.cpp TimeCode.cpp -o test-s390x
+          qemu-s390x ./test-s390x
+
+  Windows:
+    name: Windows, MSVC ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test, C++14 and C++17
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.arch }} || exit /b 1
+          for %%s in (14 17) do (
+            cl /nologo /std:c++%%s /permissive- /EHsc /O2 /W3 test\test.cpp TimeCode.cpp /Fe:test-cpp%%s.exe || exit /b 1
+            .\test-cpp%%s.exe || exit /b 1
+          )
