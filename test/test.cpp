@@ -319,6 +319,23 @@ static void test_arithmetic()
         check(TimeCode(Value.Seconds, 24, TimeCode::flags(), TimeCode::Ceil).ToFrames(), Value.Ceil, "documented rounding, ceil");
         check(TimeCode(Value.Seconds, 24, TimeCode::flags(), true).ToFrames(), Value.Truncate, "documented rounding, truncated");
     }
+    // Sum with a frame count, compared to the conversion of the frame count
+    for (const rate& Rate : Rates)
+        for (int64_t Frame = -4000; Frame <= 200000; Frame += 61)
+            for (int64_t Count : { 0, 1, -1, 2, -2, 5, -5, 29, -29, 100, -100, 1799, -1799, 5000, -5000 })
+            {
+                TimeCode Sum(Frame, Rate.FramesMax(), Rate.Flags());
+                Sum += Count;
+                check(Sum.ToString(), TimeCode(Frame + Count, Rate.FramesMax(), Rate.Flags()).ToString(), "sum with a frame count, " + Rate.Name());
+                Sum -= Count;
+                check(Sum.ToFrames(), Frame, "difference with a frame count, " + Rate.Name());
+            }
+    check((TimeCode("23:59:59:24", 24, TimeCode::Wrapped24Hours()) + (int64_t)1).ToString(), "00:00:00:00", "sum with a frame count, wrap");
+
+    // Formatting limits
+    check(TimeCode(4294967295u, 59, 59, 4294967294u, 4294967294u, TimeCode::Negative().Timed()).ToString(), "-4294967295:59:59.4294967294S4294967295", "longest string");
+    check(TimeCode(123, 4, 5, 6, 119).ToString(), "123:04:05:006", "3 digits for hours and frames");
+    check(TimeCode((int64_t)3600, 0, TimeCode::DropFrame()).ToFrames(), (int64_t)3600, "drop frame without frames");
     check(TimeCode(-0.01f, 24, TimeCode::flags(), TimeCode::Floor).ToString(), "-00:00:00:01", "rounding of seconds, float");
     check(!TimeCode(1e300, 24).IsValid() && !TimeCode(-1e300, 24).IsValid() && !TimeCode(std::nan(""), 24).IsValid(), "seconds out of range");
     check(!TimeCode(-0.01, 24).IsNegative(), "negative seconds, rounded to 0");
